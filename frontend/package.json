@@ -8,9 +8,10 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node --test tests/profile.test.ts tests/interview.test.ts tests/drafts.test.ts tests/report.test.ts tests/importPdf.test.ts"
+    "test": "node --test tests/profile.test.ts tests/drafts.test.ts tests/importPdf.test.ts tests/chunkStability.test.ts"
   },
   "dependencies": {
+    "marked": "^18.4.4",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

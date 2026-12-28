@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { api } from "../../api";
 import EditResume from "./edit";
 import DisplayResume from "./displayResume";
 import { extractPdfText } from "./importPdfRuntime";
@@ -40,8 +41,14 @@ export default function ResumePage() {
   const [isImportingPdf, setIsImportingPdf] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // 双写：localStorage（即时可用）+ 后端 JSON 文件（唯一真相源，后续接数据库时替换）。
+  // 后端写失败不阻塞 UI，只在控制台留痕。
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(history.current));
+    void api.saveResume(history.current.lines).catch((err: Error) => {
+      // 后端未启动或写失败时，本地画像仍可用，不向用户暴露。
+      console.warn("简历后端同步失败：", err.message);
+    });
   }, [history]);
 
   const handleImport = () => {
