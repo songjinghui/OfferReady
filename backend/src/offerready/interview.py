@@ -65,6 +65,7 @@ class InterviewState:
     total_questions: int = 3
     current_followup_question: int = 0
     responses: list[QuestionReport] = field(default_factory=list)
+    failure_reason: str = ""
 
     @property
     def is_end(self) -> bool:
@@ -93,8 +94,8 @@ def _upsert_report(
 
 def start_interview(state: InterviewState) -> InterviewState:
     if state.current_state != InterviewPhase.START:
-        return state
-    return replace(state, current_question=1, current_state=InterviewPhase.MAIN_ANSWER)
+        return replace(state, failure_reason="仅在起始态可以开始面试")
+    return replace(state, current_question=1, current_state=InterviewPhase.MAIN_ANSWER, failure_reason="")
 
 
 def advance_question(
@@ -120,9 +121,9 @@ def advance_question(
 def submit_main_answer(state: InterviewState, answer: str) -> InterviewState:
     answer = answer.strip()
     if state.current_state != InterviewPhase.MAIN_ANSWER:
-        return state
+        return replace(state, failure_reason="当前不是主答态")
     if state.is_end or not answer:
-        return state
+        return replace(state, failure_reason="已结束或回答为空")
 
     report = QuestionReport.build(state.current_question, answer)
     if len(answer) < 10:
@@ -148,13 +149,12 @@ def submit_main_answer(state: InterviewState, answer: str) -> InterviewState:
 def submit_followup_answer(state: InterviewState, answer: str) -> InterviewState:
     answer = answer.strip()
     if state.current_state != InterviewPhase.FOLLOWUP_ANSWER:
-        return state
+        return replace(state, failure_reason="当前不是追答态")
     if state.is_end or not answer:
-        return state
-
+        return replace(state, failure_reason="已结束或回答为空")
     report = _find_report(state, state.current_question)
     if report is None or not report.followup_list:
-        return state
+        return replace(state, failure_reason="当前题目没有待回答的追问")
 
     updated_followup_list = [
         *[
@@ -170,5 +170,40 @@ def submit_followup_answer(state: InterviewState, answer: str) -> InterviewState
 
 def end_interview(state: InterviewState) -> InterviewState:
     if state.is_end:
-        return state
-    return replace(state, current_state=InterviewPhase.ENDED)
+        return replace(state, failure_reason="面试已结束")
+    return replace(state, current_state=InterviewPhase.ENDED, failure_reason="")
+
+
+def consume_model_done(
+    state: InterviewState,
+    question_index: int = 0,
+    followup_index: int = 0,
+    is_followup: bool = False,
+) -> InterviewState:
+    """裁决 FakeLLM done 事件携带的「下一步建议」是否被接受。
+
+    规则（计划第123行）：
+    - 已结束态：拒绝任何建议
+    - 模型要求跳到 question_index：超出 total_questions 或小于1 时拒绝
+    - 模型要求第 followup_index 次追问：每题最多1次追问，followup_index > 1 时拒绝
+    - 合法建议：清空 failure_reason，返回原状态（状态推进仍由 submit_* 函数负责）
+    """
+    if state.is_end:
+        return replace(state, failure_reason="面试已结束，拒绝模型建议")
+
+    if question_index and (question_index < 1 or question_index > state.total_questions):
+        return replace(
+            state,
+            failure_reason=f"模型请求越界题号 {question_index}（共 {state.total_questions} 题）",
+        )
+
+    if followup_index and followup_index > 1:
+        return replace(
+            state,
+            failure_reason=f"模型请求第 {followup_index} 次追问，每题最多 1 次",
+        )
+
+    if is_followup and state.current_state != InterviewPhase.MAIN_ANSWER:
+        return replace(state, failure_reason="仅主答态可以触发追问")
+
+    return replace(state, failure_reason="")

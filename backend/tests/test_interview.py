@@ -36,7 +36,10 @@ def test_start_enters_first_question_without_mutating_initial_state():
     assert started.responses == []
     assert not started.is_end
     assert initial == snapshot
-    assert start_interview(started) is started
+    repeated = start_interview(started)
+    assert repeated.failure_reason != ""
+    assert repeated.current_state == InterviewPhase.MAIN_ANSWER
+    assert repeated.current_question == 1
 
 
 def test_vague_main_answer_enters_followup_without_changing_question():
@@ -126,23 +129,43 @@ def test_third_clear_answer_ends_interview_without_creating_fourth_question():
 def test_blank_main_answer_returns_original_state(blank_answer: str):
     main = make_main_state()
 
-    assert submit_main_answer(main, blank_answer) is main
+    result = submit_main_answer(main, blank_answer)
+
+    assert result.current_state == main.current_state
+    assert result.current_question == main.current_question
+    assert result.responses == main.responses
+    assert result.failure_reason != ""
 
 
 @pytest.mark.parametrize("blank_answer", ["", "   ", "\n\t"])
 def test_blank_followup_answer_returns_original_state(blank_answer: str):
     followup = make_followup_state()
 
-    assert submit_followup_answer(followup, blank_answer) is followup
+    result = submit_followup_answer(followup, blank_answer)
+
+    assert result.current_state == followup.current_state
+    assert result.current_question == followup.current_question
+    assert result.responses == followup.responses
+    assert result.failure_reason != ""
 
 
 def test_submissions_in_wrong_phase_return_original_state():
     initial = InterviewState(interview_id="test-interview")
     main = make_main_state()
 
-    assert submit_main_answer(initial, CLEAR_ANSWER) is initial
-    assert submit_followup_answer(initial, FOLLOWUP_ANSWER) is initial
-    assert submit_followup_answer(main, FOLLOWUP_ANSWER) is main
+    r1 = submit_main_answer(initial, CLEAR_ANSWER)
+    assert r1.failure_reason != ""
+    assert r1.current_state == initial.current_state
+    assert r1.responses == initial.responses
+
+    r2 = submit_followup_answer(initial, FOLLOWUP_ANSWER)
+    assert r2.failure_reason != ""
+    assert r2.current_state == initial.current_state
+
+    r3 = submit_followup_answer(main, FOLLOWUP_ANSWER)
+    assert r3.failure_reason != ""
+    assert r3.current_state == main.current_state
+    assert r3.responses == main.responses
 
 
 def test_end_and_repeated_actions_do_not_change_records():
@@ -154,7 +177,13 @@ def test_end_and_repeated_actions_do_not_change_records():
 
     assert ended.current_state == InterviewPhase.ENDED
     assert ended.is_end
-    assert end_interview(ended) is ended
-    assert submit_main_answer(ended, CLEAR_ANSWER) is ended
-    assert submit_followup_answer(ended, FOLLOWUP_ANSWER) is ended
+    repeated_end = end_interview(ended)
+    assert repeated_end.failure_reason != ""
+    assert repeated_end.current_state == InterviewPhase.ENDED
+    repeat_main = submit_main_answer(ended, CLEAR_ANSWER)
+    assert repeat_main.failure_reason != ""
+    assert repeat_main.responses == ended.responses
+    repeat_followup = submit_followup_answer(ended, FOLLOWUP_ANSWER)
+    assert repeat_followup.failure_reason != ""
+    assert repeat_followup.responses == ended.responses
     assert ended == snapshot
